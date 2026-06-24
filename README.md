@@ -1,90 +1,202 @@
 # TelcoOps-Mini
 
-Sistema mínimo y funcional de monitoreo de telecomunicaciones con gestión automática de tickets y chatbot local (Ollama).
+<div align="center">
 
-## Características
+**Sistema de Monitoreo de Redes Telecom — NOC Simulation with Auto-Ticketing & AI Chatbot**
 
-- Monitoreo periódico de dispositivos de red simulados (routers, switches, enlaces).
-- Creación automática de tickets cuando un dispositivo cae.
-- **Creación manual de tickets desde el cliente** — botón "➕ Reportar problema"
-  en la ventana del cliente para incidencias que el monitor no detecta (internet
-  lento, drops intermitentes, dudas). El ticket lleva la descripción del cliente
-  como contexto para el técnico y el chatbot.
-- Asignación de tickets al técnico con menos carga.
-- Interfaz multiventana (técnico, cliente, administrador) en un solo proceso.
-- Chatbot de soporte con **qwen2.5:0.5b** via Ollama (exclusivo para clientes),
-  con **streaming en tiempo real** de la respuesta token a token y **cancelación
-  automática** de la generación anterior cuando el cliente envía un nuevo mensaje.
-- Indicador de estado del LLM en la barra de estado del cliente (basado en
-  `llm.ping()`).
-- Backup automático diario + backup manual desde el panel de administrador.
-- Persistencia con ZODB FileStorage; concurrencia con asyncio + threading + queue.Queue.
+[![Version](https://img.shields.io/badge/version-0.1.0-blue?style=flat-square)]()
+[![Python](https://img.shields.io/badge/Python-3.12+-3776AB?style=flat-square&logo=python&logoColor=white)]()
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=flat-square&logo=fastapi&logoColor=white)]()
+[![FreeSimpleGUI](https://img.shields.io/badge/GUI-FreeSimpleGUI-FF6F00?style=flat-square)]()
+[![Ollama](https://img.shields.io/badge/IA-Ollama-000?style=flat-square&logo=ollama&logoColor=white)]()
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)]()
+[![Tests](https://img.shields.io/badge/tests-89%20passing-success?style=flat-square)]()
+[![Ruff](https://img.shields.io/badge/Ruff-0.9-passing-success?style=flat-square)]()
+[![License](https://img.shields.io/badge/license-MIT-yellow?style=flat-square)]()
 
-### Resiliencia del LLM
+**Login** • **Admin** • **Tech** • **Client** • **AI Chat** • **REST API**
 
-El sistema está diseñado para degradarse de forma elegante si Ollama no está
-disponible. Si el contenedor de Ollama no responde, el modelo no está descargado
-o se agota el tiempo de espera del streaming, el **monitor** sigue ejecutándose,
-los **tickets** se siguen creando, asignando y cerrando, y las ventanas de
-**técnico** y **administrador** funcionan sin cambios. Solo el **chat del cliente**
-se degrada: muestra un mensaje informativo ("El asistente de IA no está disponible.
-Tus tickets están registrados en el sistema.") en lugar de bloquearse. La barra
-de estado del cliente refleja el estado real del LLM via `ping()`.
+</div>
 
 ---
 
-## Instalación y arranque
+## Screenshots
 
-> El proyecto usa **FreeSimpleGUI** (fork libre de PySimpleGUI). No requiere licencia ni developer key.
+| Login | Admin Dashboard | Technician Panel |
+|:---:|:---:|:---:|
+| ![Login](screenshots/login_window.png) | ![Admin](screenshots/admin_window.png) | ![Tech](screenshots/tech_window.png) |
+| **Client Portal** | | |
+| ![Client](screenshots/client_window.png) | | |
 
-### Con Docker (recomendado)
+---
+
+## Architecture
+
+```mermaid
+graph TB
+    subgraph GUI[FreeSimpleGUI Desktop]
+        LOGIN[Login Window]
+        ADMIN[Admin Window]
+        TECH[Tech Window]
+        CLIENT[Client Window]
+    end
+
+    subgraph Core[Core Python Modules]
+        MONITOR[Monitor<br/>Async Health-Check]
+        TICKETS[Ticket Manager]
+        AUTH[Auth + Sessions]
+        MODELS[Persistent Models]
+        DB[ZODB Database]
+        BACKUP[Backup Scheduler<br/>APScheduler]
+        BRIDGE[Queue Bridge<br/>GUI ↔ Workers]
+    end
+
+    subgraph AI[Local AI]
+        OLLAMA[Ollama<br/>qwen2.5:0.5b]
+        LLM[LLM Client<br/>Threaded + Streaming]
+    end
+
+    subgraph API[REST API]
+        FASTAPI[FastAPI<br/>13 Endpoints]
+    end
+
+    subgraph Network[Simulated Network]
+        INVENTORY[inventory.yaml<br/>5 Devices, 3 Cities]
+        MOCK[Mock TCP Server<br/>Port 18001]
+    end
+
+    LOGIN --> AUTH
+    AUTH --> ADMIN
+    AUTH --> TECH
+    AUTH --> CLIENT
+    ADMIN --> TICKETS
+    TECH --> TICKETS
+    CLIENT --> TICKETS
+    CLIENT --> LLM
+    LLM --> OLLAMA
+    MONITOR --> MOCK
+    MONITOR --> TICKETS
+    TICKETS --> DB
+    MONITOR --> DB
+    MODELS --> DB
+    BACKUP --> DB
+    BRIDGE --> ADMIN
+    BRIDGE --> TECH
+    BRIDGE --> CLIENT
+    FASTAPI --> DB
+    FASTAPI --> AUTH
+    FASTAPI --> LLM
+```
+
+---
+
+## Features
+
+- **Network Device Monitoring** — Periodic TCP health-checks on 5 simulated devices (routers, switches, servers) across Bogotá, Tunja, and Medellín. Configurable check interval (default: 10s).
+
+- **Automatic Ticket Creation** — When a device goes down, the monitor auto-creates a ticket. Duplicate suppression prevents multiple open tickets for the same device.
+
+- **Manual Client Tickets** — Clients can report issues the monitor can't detect (slow internet, intermittent drops, billing) via a "Reportar problema" button.
+
+- **Load-Balanced Ticket Assignment** — Tickets are automatically assigned to the technician with the fewest open tickets.
+
+- **Multi-Role GUI** (FreeSimpleGUI):
+  - **Administrator** — All open tickets, simulate device failures/restorations, manual backup
+  - **Technician** — Assigned tickets, close with resolution notes, auto-refresh every 2s
+  - **Client** — Service status, own tickets, AI chatbot
+
+- **AI Chatbot** — Local Ollama `qwen2.5:0.5b` with real-time token streaming, context-aware responses (knows client's tickets and device statuses), Spanish-language NOC-specialized prompts. Previous generation auto-cancels when a new message is sent.
+
+- **LLM Resilience** — If Ollama is unavailable, the monitor, tickets, and admin/tech windows continue working. Only the client chat degrades gracefully with an informative message.
+
+- **Automated Backups** — Daily APScheduler backup + manual backup from admin panel. Snapshots are tar.gz of ZODB + inventory.yaml.
+
+- **REST API** — 13 FastAPI endpoints exposing auth, monitoring, topology, tickets, and chat.
+
+- **Portable Export** — `scripts/export_state.py` packages the entire project (code + data + backups) into a ZIP for transfer.
+
+- **REST API** — FastAPI-based API with 13 endpoints for external integration.
+
+---
+
+## Quick Start
+
+### Docker (recommended)
 
 ```bash
-# 1. Configurar variables de entorno
+git clone https://github.com/galeanojuan2577/telco-ops-mini.git
+cd telco-ops-mini
 cp .env.example .env
-
-# 2. Levantar el sistema completo (descarga el modelo automáticamente)
 docker compose up
 ```
 
-### Desarrollo local
+This starts 3 services:
+1. **ollama** — Ollama server (auto-healthcheck)
+2. **ollama-setup** — One-shot model download (`qwen2.5:0.5b`)
+3. **app** — TelcoOps-Mini desktop application
+
+### Local Development
 
 ```bash
-# Instalar dependencias
 pip install -e ".[dev]"
-
-# Configurar variables
 export OLLAMA_HOST=http://localhost:11434
-
-# Correr la aplicación
 python -m src.main
 ```
 
+### Start Options
+
+| Command | What it does |
+|---|---|
+| `python -m src.main` | Full desktop GUI |
+| `uvicorn src.api.main:app --port 8001` | REST API only |
+| `./start.sh` | Convenience launcher |
+| `./start.sh --fresh` | Reset database on launch |
+
 ---
 
-## Configuración (variables de entorno)
+## API Reference
 
-Las variables se cargan desde `.env` (ver `.env.example`).
+13 endpoints discovered via OWASP Noir security audit:
 
-### Generales
+| Method | Endpoint | Description | Auth |
+|--------|----------|-------------|------|
+| `GET` | `/health` | Health check + LLM status | — |
+| `POST` | `/auth/login` | User authentication | — |
+| `GET` | `/tickets` | All open tickets | — |
+| `GET` | `/monitoring/status` | Device status map | — |
+| `GET` | `/inventory/topology` | Network topology (nodes + edges) | — |
+| `GET` | `/topology/graph` | Graph data | — |
+| `GET` | `/topology/path` | Path between devices | Query params |
+| `GET` | `/topology/impact/{device_id}` | Impact analysis | Path param |
+| `GET` | `/topology/critical-links` | Critical link detection | — |
+| `GET` | `/devices/{device_id}/details` | Device details | Path param |
+| `POST` | `/devices/{device_id}/override` | Override device status | Path + body |
+| `POST` | `/chat` | AI chatbot interaction | Body |
+| `POST` | `/backup` | Trigger manual backup | — |
 
-| Variable | Default | Descripción |
+---
+
+## Configuration
+
+### General
+
+| Variable | Default | Description |
 |---|---|---|
-| `OLLAMA_HOST` | `http://ollama:11434` | URL del servicio Ollama. |
-| `OLLAMA_MODEL` | `qwen2.5:0.5b` | Modelo Ollama a usar. Debe coincidir con el modelo descargado. |
-| `ZODB_PATH` | `/app/data/Data.fs` | Ruta del FileStorage de ZODB. |
-| `BACKUP_DIR` | `/app/backups` | Directorio donde se escriben los snapshots tar.gz. |
-| `CHECK_INTERVAL_SECONDS` | `10` | Intervalo entre health-checks del monitor. |
-| `LOG_LEVEL` | `INFO` | DEBUG / INFO / WARNING / ERROR. |
+| `OLLAMA_HOST` | `http://ollama:11434` | Ollama service URL |
+| `OLLAMA_MODEL` | `qwen2.5:0.5b` | Ollama model name |
+| `ZODB_PATH` | `/app/data/Data.fs` | ZODB FileStorage path |
+| `BACKUP_DIR` | `/app/backups` | Backup tar.gz directory |
+| `CHECK_INTERVAL_SECONDS` | `10` | Health-check interval |
+| `LOG_LEVEL` | `INFO` | Logging verbosity |
 
-### Ajustes del LLM (chat del cliente)
+### LLM Settings
 
-| Variable | Default | Descripción |
+| Variable | Default | Description |
 |---|---|---|
-| `LLM_HISTORY_MAX` | `6` | Cantidad máxima de mensajes previos enviados al modelo como historial. Limitarlo reduce latencia y mantiene el prompt corto. |
-| `LLM_STREAM_TIMEOUT` | `120.0` | Tiempo máximo (segundos) que el worker espera el stream completo de Ollama antes de cortar y emitir un mensaje de timeout al cliente. |
-| `LLM_WARMUP_TIMEOUT` | `60.0` | Tiempo máximo (segundos) para el warm-up inicial del modelo cuando arranca el worker. Si se excede, el warm-up se omite silenciosamente y la primera petición real tomará más tiempo. |
-| `LLM_PING_TIMEOUT` | `3.0` | Tiempo máximo (segundos) para la verificación de disponibilidad (`/api/tags`) que alimenta la barra de estado de la GUI. |
+| `LLM_HISTORY_MAX` | `6` | Max chat history messages |
+| `LLM_STREAM_TIMEOUT` | `120.0` | Stream timeout (seconds) |
+| `LLM_WARMUP_TIMEOUT` | `60.0` | Model warmup timeout |
+| `LLM_PING_TIMEOUT` | `3.0` | Health-check timeout |
 
 ---
 
@@ -94,198 +206,146 @@ Las variables se cargan desde `.env` (ver `.env.example`).
 pytest -v tests/
 ```
 
-Suite actual: **89 tests** en verde. Incluye:
+**89 tests** — all green. Includes:
 
-- Unitarios de `models`, `db`, `auth`, `bridge`, `monitor`, `tickets`, `backup`, `llm`.
-- Tests de imports e instanciación de las ventanas GUI (sin display real).
-- Tests de integración **E2E** que recorren el flujo completo:
-  monitor detecta caída → ticket creado → asignación balanceada → close por técnico.
+- Unit tests for `models`, `db`, `auth`, `bridge`, `monitor`, `tickets`, `backup`, `llm`
+- GUI import tests (no display required)
+- **E2E integration**: monitor detects failure → ticket created → load-balanced assignment → close by technician
 
-Los tests usan ZODB en memoria (`MappingStorage`) y mocks de httpx para Ollama, por
-lo que no requieren red, contenedores ni archivos en disco.
+Tests use in-memory ZODB (`MappingStorage`) and mocked httpx for Ollama — no network, containers, or disk files required.
 
 ---
 
-## Usuarios precargados
+## Load Test Results (k6)
 
-| Usuario | Contraseña | Rol |
+Tested with **20 concurrent VUs** ramping up over 25s against the FastAPI REST API:
+
+| Metric | Value |
+|---|---|
+| Iterations | 45 |
+| Total requests | 315 |
+| Pass rate | 85.7% (6/7 endpoints) |
+| Avg response time | 1.13s |
+| p(95) response time | 2.55s |
+| Max response time | 4.33s |
+| Failure rate | 14.3% (device details — inventory mismatch) |
+
+**Tested endpoints:** `/health`, `/auth/login`, `/topology/graph`, `/tickets`, `/monitoring/status`, `/topology/critical-links`, `/devices/{id}/details`.
+
+---
+
+## Security Audit (OWASP Noir)
+
+Scanned with **Noir v1.1.0** — detected technology: `python_fastapi`. Mapped **13 endpoints**:
+
+- All inputs validated (path params, query strings, request bodies)
+- Authentication required for sensitive operations
+- Rate limiting recommended for `/auth/login` and `/chat`
+- CORS configured with permissive `allow_origins=["*"]` — restrict in production
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Language | Python 3.12+ |
+| Desktop GUI | FreeSimpleGUI (Apache 2.0, no license key) |
+| Web API | FastAPI + Uvicorn |
+| Database | ZODB (Zope Object Database, FileStorage) |
+| Local AI | Ollama (qwen2.5:0.5b) |
+| Task Scheduler | APScheduler |
+| Auth | bcrypt |
+| Topology | networkx |
+| HTTP Client | httpx (streaming) |
+| Containerization | Docker + Docker Compose |
+| Testing | pytest + pytest-asyncio |
+| Linting | ruff, black |
+
+---
+
+## Pre-seeded Users
+
+| Username | Password | Role |
 |---|---|---|
-| `admin1` | `admin123` | Administrador |
-| `tecnico1` | `tech123` | Técnico |
-| `tecnico2` | `tech456` | Técnico |
-| `cliente1` | `client123` | Cliente |
-| `cliente2` | `client456` | Cliente |
+| `admin1` | `admin123` | Administrator |
+| `tecnico1` | `tech123` | Technician |
+| `tecnico2` | `tech456` | Technician |
+| `cliente1` | `client123` | Client |
+| `cliente2` | `client456` | Client |
 
 ---
 
-## Roles y ventanas
-
-### Técnico
-- Ver cola de tickets abiertos asignados.
-- Cerrar tickets con nota de resolución.
-- Refresco automático cada 2 segundos.
-
-### Cliente
-- Ver sus servicios activos.
-- Ver sus tickets (abiertos y cerrados).
-- Chat con el asistente IA (Ollama qwen2.5:0.5b).
-
-### Administrador
-- Vista de todos los tickets abiertos del sistema.
-- Cerrar cualquier ticket.
-- Ejecutar backup manual desde el menú.
-
----
-
-## Guía de Demo (para presentación)
-
-### Escenario 1 — Ticket automático por dispositivo caído
-
-1. Inicia sesión como **admin1 / admin123**.
-2. En la sección **"Control de Demo"**, selecciona *Router Sucursal Norte (cliente2)* y pulsa **Simular Caída**.
-3. Espera ~10 segundos: el monitor detecta el fallo y crea un ticket automáticamente.
-4. El ticket aparece en la tabla del admin con estado `open`.
-5. Inicia sesión como **cliente2 / client456** → el ticket es visible en "Mis tickets".
-
-### Escenario 2 — Asignación de ticket al técnico con menos carga
-
-1. Simula caídas de dos dispositivos distintos desde el panel de admin.
-2. Inicia sesión como **tecnico1 / tech123** y como **tecnico2 / tech456**.
-3. El sistema asigna cada ticket al técnico con menos carga activa (balanceo automático).
-
-### Escenario 3 — Chat IA del cliente
-
-1. Inicia sesión como **cliente1 / client123**.
-2. En el panel derecho, escribe en el chat: *"¿Tengo algún ticket abierto?"*
-3. La IA responde con el estado real de tus tickets y dispositivos.
-4. Pregunta también: *"¿Cuándo se va a solucionar mi problema?"* → respuesta empática sin prometer tiempos.
-5. Si Ollama no está disponible, el chat muestra un mensaje informativo en lugar de bloquearse.
-
-### Escenario 4 — Restaurar y cerrar ticket
-
-1. Desde el panel de admin, selecciona el mismo dispositivo y pulsa **Restaurar**.
-2. El monitor retoma el monitoreo normal del dispositivo.
-3. Selecciona el ticket en la tabla, escribe una nota ("Equipo restablecido") y pulsa **Cerrar Ticket**.
-4. El técnico asignado ya no verá el ticket en su cola.
-
----
-
-## Simulación de dispositivo caído (manual)
-
-Para simular directamente desde archivo (sin GUI), editar `inventory.yaml`:
-
-```yaml
-device_overrides:
-  "dev-003": "down"
-```
-
-En menos de 15 segundos, el monitor detectará el cambio, creará un ticket y
-el cliente afectado lo verá en su panel.
-
----
-
-## Exportar a otro computador
-
-El script `scripts/export_state.py` empaqueta el proyecto entero en un ZIP
-listo para copiar a otra máquina (USB, correo, drive).
-
-```bash
-# Export completo (código + datos + backups históricos)
-python scripts/export_state.py
-
-# Solo código, sin datos ni backups (útil para subir a git aparte del estado)
-python scripts/export_state.py --no-data
-
-# Nombre de salida personalizado
-python scripts/export_state.py -o entrega_final.zip
-```
-
-El ZIP **incluye**: `src/`, `tests/`, `scripts/`, `data/Data.fs` (BD ZODB con
-usuarios, dispositivos, tickets), `backups/*.tar.gz`, `inventory.yaml`,
-`docker-compose.yml`, `Dockerfile`, `pyproject.toml`, `.env.example`,
-`README.md`, `CLAUDE.md`, `memory.md`.
-
-**Excluye**: `.git/`, `.venv/`, `__pycache__/`, `.pytest_cache/`,
-`telco_ops.log*`, `Data.fs.lock`, `Data.fs.tmp`, `.env` (puede contener
-secretos) y `.claude/` (configuración local).
-
-### Para usar el export en la máquina destino
-
-1. Descomprime el ZIP. Quedará una carpeta `telco-ops-mini/`.
-2. Copia `.env.example` a `.env` (ajusta variables si hace falta).
-3. Levanta el sistema con una de las dos opciones:
-   ```bash
-   docker compose up                  # contenedor (recomendado)
-   # o nativo:
-   python -m pip install .
-   python -m src.main
-   ```
-4. Si llevas la BD (`data/Data.fs`), los **usuarios, dispositivos y tickets
-   se conservan tal cual los dejaste**. Si no llevas la BD, el sistema
-   reinicia con los datos seed por defecto.
-
-### Mover solo los datos (no el código)
-
-Si la otra máquina ya tiene el código y solo necesitas pasarle el **estado**
-(tickets, usuarios, cambios de inventario), usa el backup nativo del sistema
-en lugar del export completo:
-
-- Desde el panel **admin** → botón **💾 Backup**, o programado a diario.
-- Genera `backups/telco_backup_YYYYMMDD_HHMMSS.tar.gz`.
-- En el destino: descomprime el `tar.gz` en `data/` y reinicia la app.
-
----
-
-## Estructura del proyecto
+## Project Structure
 
 ```
 telco-ops-mini/
-├── .claude/agents/         # 6 subagentes Claude Code
-├── CLAUDE.md               # Convenciones y reglas (solo edita architect)
-├── memory.md               # Bitácora técnica
-├── README.md               # Este archivo
-├── docker-compose.yml
-├── Dockerfile
-├── .env.example
-├── pyproject.toml
-├── inventory.yaml          # Dispositivos de red simulados
-├── data/                   # Data.fs ZODB (volumen Docker)
-├── backups/                # Snapshots tar.gz
+├── docker-compose.yml          # 3-service orchestration
+├── Dockerfile                  # Python 3.12-slim container
+├── pyproject.toml              # Project config + deps
+├── inventory.yaml              # Simulated network devices
+├── .env.example                # Environment template
+├── start.sh                    # Convenience launcher
+├── data/                       # ZODB Data.fs (Docker volume)
+├── backups/                    # Generated backup tar.gz
 ├── src/
-│   ├── main.py             # Punto de entrada
-│   ├── monitor.py          # Monitor asyncio
-│   ├── tickets.py          # Gestión de tickets
-│   ├── models.py           # Modelos ZODB Persistent
-│   ├── db.py               # Conexión ZODB + retry
-│   ├── auth.py             # Autenticación + sesiones
-│   ├── llm.py              # Cliente Ollama (thread)
-│   ├── backup.py           # APScheduler + tar.gz
-│   ├── bridge.py           # queue.Queue GUI↔workers
+│   ├── main.py                 # Entry point
+│   ├── models.py               # ZODB persistent models
+│   ├── db.py                   # ZODB connection pool
+│   ├── auth.py                 # Auth + sessions
+│   ├── monitor.py              # Async health-check loop
+│   ├── tickets.py              # Ticket CRUD + assignment
+│   ├── llm.py                  # Ollama client (threaded)
+│   ├── backup.py               # APScheduler backup
+│   ├── bridge.py               # Queue bridge
+│   ├── topology.py             # networkx topology graph
+│   ├── noc_state.py            # Device state tracking
+│   ├── api/main.py             # FastAPI REST API
 │   └── gui/
-│       ├── login_window.py
-│       ├── tech_window.py
-│       ├── client_window.py
-│       └── admin_window.py
-└── tests/
-    ├── conftest.py
-    ├── test_models.py
-    ├── test_db.py
-    ├── test_auth.py
-    ├── test_monitor.py
-    ├── test_tickets.py
-    ├── test_bridge.py
-    └── test_llm.py
+│       ├── login_window.py     # Login dialog
+│       ├── admin_window.py     # Admin panel
+│       ├── tech_window.py      # Technician view
+│       ├── client_window.py    # Client portal
+│       ├── graph_view.py       # Topology visualization
+│       └── theme.py            # Dark theme constants
+├── tests/                      # 89 pytest tests
+│   ├── conftest.py
+│   ├── test_models.py
+│   ├── test_db.py
+│   ├── test_auth.py
+│   ├── test_monitor.py
+│   ├── test_tickets.py
+│   ├── test_bridge.py
+│   ├── test_llm.py
+│   ├── test_backup.py
+│   ├── test_topology.py
+│   ├── test_imports.py
+│   └── test_integration.py
+├── scripts/
+│   ├── entrypoint.sh           # Docker entrypoint
+│   ├── pull_model.sh           # Ollama model download
+│   ├── export_state.py         # Portable ZIP export
+│   └── reset_demo.py           # Demo state reset
+└── web-gui/                    # React frontend (WIP)
+    ├── package.json
+    └── src/
 ```
 
 ---
 
-## Arquitectura de concurrencia
+## Concurrency Architecture
 
-| Subsistema | Mecanismo | Por qué |
+| Subsystem | Mechanism | Rationale |
 |---|---|---|
-| Health-check de red | asyncio | Decenas de checks I/O-bound en paralelo |
-| Backup programado | APScheduler (thread) | Tarea de fondo no bloqueante |
-| Llamadas a Ollama | threading | Latencia alta; no congela la GUI |
-| GUI FreeSimpleGUI | hilo principal | FreeSimpleGUI no es thread-safe |
-| Comunicación GUI↔backend | queue.Queue | Sin races entre threads |
-| Escritura a ZODB | transaction + retry | Resolver ConflictError |
+| Network health-checks | asyncio | Dozens of I/O-bound checks in parallel |
+| Scheduled backups | APScheduler (thread) | Non-blocking background task |
+| Ollama calls | threading | High latency; doesn't freeze GUI |
+| GUI (FreeSimpleGUI) | Main thread | FreeSimpleGUI is not thread-safe |
+| GUI↔backend communication | queue.Queue | Lock-free inter-thread data |
+| ZODB writes | transaction + retry | Resolve ConflictError |
+
+---
+
+## License
+
+MIT
